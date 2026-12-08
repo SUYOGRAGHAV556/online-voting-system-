@@ -12,6 +12,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/open-sans": "^5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@hookform/resolvers": "^5.2.2",
     "@supabase/ssr": "^0.7.0",

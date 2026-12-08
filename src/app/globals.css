@@ -1,4 +1,5 @@
 @import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/open-sans";
 @import "tailwindcss";
 
 :root {
@@ -102,7 +103,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .principle h3 { margin: 1px 0 5px; font-size: 13px; font-weight: 800; letter-spacing: -.2px; }
 .principle p { max-width: 250px; margin: 0; color: #7a869a; font-size: 11px; line-height: 1.7; }
 .principle-index { position: absolute; top: 0; right: 0; color: #d3d9e4; font-size: 10px; font-weight: 800; }
-.footer { min-height: 80px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #edf0f5; }
+.footer { min-height: 80px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #edf0f5; font-family: "Open Sans Variable", Arial, sans-serif; }
 .brand-footer { gap: 7px; font-size: 13px; }
 .brand-footer .brand-mark { width: 25px; height: 25px; border-radius: 8px; }
 .footer p, .footer-link { color: #8c97aa; font-size: 10px; font-weight: 600; }

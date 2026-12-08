@@ -212,3 +212,110 @@ $$;
 grant execute on function public.admin_save_candidate(
   uuid, uuid, text, text, text, text
 ) to authenticated;
+
+create or replace function public.admin_start_election(p_election_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_ends_at timestamptz;
+begin
+  if not public.is_election_admin(p_election_id) then
+    raise exception 'Election admin access required' using errcode = '42501';
+  end if;
+
+  select ends_at
+  into v_ends_at
+  from public.elections
+  where id = p_election_id
+    and published_at is null
+  for update;
+
+  if not found then
+    raise exception 'Election is unavailable';
+  end if;
+  if v_ends_at <= clock_timestamp() then
+    raise exception 'The election end time must be in the future';
+  end if;
+
+  update public.elections
+  set starts_at = clock_timestamp()
+  where id = p_election_id;
+
+  insert into public.admin_audit(admin_id, election_id, action)
+  values (auth.uid(), p_election_id, 'start_election');
+end;
+$$;
+
+create or replace function public.admin_delete_election(p_election_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if not public.is_election_admin(p_election_id) then
+    raise exception 'Election admin access required' using errcode = '42501';
+  end if;
+
+  if exists (
+    select 1
+    from public.elections
+    where id = p_election_id
+      and published_at is not null
+  ) then
+    raise exception 'Published elections cannot be deleted';
+  end if;
+
+  insert into public.admin_audit(admin_id, election_id, action)
+  values (auth.uid(), p_election_id, 'delete_election');
+
+  delete from public.elections
+  where id = p_election_id
+    and owner_admin_id = auth.uid();
+end;
+$$;
+
+grant execute on function public.admin_start_election(uuid) to authenticated;
+grant execute on function public.admin_delete_election(uuid) to authenticated;
+
+create or replace function public.admin_stop_election(p_election_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_starts_at timestamptz;
+begin
+  if not public.is_election_admin(p_election_id) then
+    raise exception 'Election admin access required' using errcode = '42501';
+  end if;
+
+  select starts_at
+  into v_starts_at
+  from public.elections
+  where id = p_election_id
+    and published_at is null
+  for update;
+
+  if not found then
+    raise exception 'Election is unavailable';
+  end if;
+  if v_starts_at > clock_timestamp() then
+    raise exception 'The election has not started';
+  end if;
+
+  update public.elections
+  set ends_at = clock_timestamp()
+  where id = p_election_id
+    and starts_at <= clock_timestamp();
+
+  insert into public.admin_audit(admin_id, election_id, action)
+  values (auth.uid(), p_election_id, 'stop_election');
+end;
+$$;
+
+grant execute on function public.admin_stop_election(uuid) to authenticated;

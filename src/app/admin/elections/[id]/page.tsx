@@ -4,9 +4,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowLeft, Check, Copy, ExternalLink, ImagePlus, Upload, Users, Vote, X } from "lucide-react";
+import { ArrowLeft, Check, Copy, ExternalLink, ImagePlus, Play, Square, Trash2, Upload, Users, Vote, X } from "lucide-react";
 import { candidateSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/client";
 import { useBrowserOrigin, useCurrentTime } from "@/lib/hooks";
@@ -28,6 +29,7 @@ const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const maxImageBytes = 5 * 1024 * 1024;
 
 export default function AdminElectionPage({ params }: { params: Promise<{ id: string }> }) {
+  const router = useRouter();
   const [electionId, setElectionId] = useState<string | null>(null);
   const [election, setElection] = useState<Election | null>(null);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
@@ -222,7 +224,7 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
     if (!electionId) return;
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/e/${electionId}`);
-      setNotice("Voter link copied.");
+      setNotice("Voter link generated and copied.");
     } catch {
       setError("Clipboard access was denied. Copy the voter link from your browser address bar.");
     }
@@ -251,6 +253,52 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
     setBusy(false);
   }
 
+  async function startElection() {
+    if (!electionId) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const { error: startError } = await createClient().rpc("admin_start_election", {
+      p_election_id: electionId,
+    });
+    if (startError) setError(startError.message);
+    else {
+      setNotice("Election started. Voting is now open.");
+      await load(electionId);
+    }
+    setBusy(false);
+  }
+
+  async function stopElection() {
+    if (!electionId) return;
+    if (!window.confirm("Stop voting now? Students will no longer be able to vote.")) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const { error: stopError } = await createClient().rpc("admin_stop_election", {
+      p_election_id: electionId,
+    });
+    if (stopError) setError(stopError.message);
+    else {
+      setNotice("Election stopped. Voting is now closed.");
+      await load(electionId);
+    }
+    setBusy(false);
+  }
+
+  async function deleteElection() {
+    if (!electionId) return;
+    if (!window.confirm("Delete this election permanently? This cannot be undone.")) return;
+    setBusy(true);
+    setError(null);
+    const { error: deleteError } = await createClient().rpc("admin_delete_election", {
+      p_election_id: electionId,
+    });
+    if (deleteError) setError(deleteError.message);
+    else router.push("/dashboard");
+    setBusy(false);
+  }
+
   const voterLink = electionId && origin ? `${origin}/e/${electionId}` : "";
 
   return (
@@ -268,7 +316,24 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
                 <h1 className="mt-2 text-4xl font-extrabold tracking-tight">{election.title}</h1>
                 <p className="mt-2 text-sm text-slate-500">{new Date(election.starts_at).toLocaleString()} — {new Date(election.ends_at).toLocaleString()}</p>
               </div>
-              <span className={`status-badge ${votingOpen ? "status-approved" : ""}`}>{election.published_at ? "Results published" : votingOpen ? "Voting open" : now < Date.parse(election.starts_at) ? "Upcoming" : "Voting closed"}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`status-badge ${votingOpen ? "status-approved" : ""}`}>{election.published_at ? "Results published" : votingOpen ? "Voting open" : now < Date.parse(election.starts_at) ? "Upcoming" : "Voting closed"}</span>
+                {!resultsLive && !votingOpen && now < Date.parse(election.ends_at) && (
+                  <button className="button button-primary button-small" disabled={busy} onClick={() => void startElection()} type="button">
+                    <Play size={14} /> Start election
+                  </button>
+                )}
+                {votingOpen && !resultsLive && (
+                  <button className="button button-outline button-small" disabled={busy} onClick={() => void stopElection()} type="button">
+                    <Square size={14} /> Stop election
+                  </button>
+                )}
+                {!votingOpen && !resultsLive && (
+                  <button className="button button-outline button-small" disabled={busy} onClick={() => void deleteElection()} type="button">
+                    <Trash2 size={14} /> Delete election
+                  </button>
+                )}
+              </div>
             </div>
             {error && <div className="alert mt-6" role="alert">{error}</div>}
             {notice && <div className="success-panel mt-6" role="status">{notice}</div>}
@@ -317,7 +382,7 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
                   <h2 className="mt-1 text-xl font-extrabold">Invite your voters</h2>
                   <p className="mt-2 break-all text-xs text-slate-500">{voterLink}</p>
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <button className="button button-outline button-small" onClick={copyVoterLink} type="button"><Copy size={14} /> Copy link</button>
+                    <button className="button button-outline button-small" onClick={copyVoterLink} type="button"><Copy size={14} /> Generate link</button>
                     <a className="button button-outline button-small" href={`https://wa.me/?text=${encodeURIComponent(`Vote in ${election.title}: ${voterLink}`)}`} rel="noreferrer" target="_blank">WhatsApp <ExternalLink size={13} /></a>
                   </div>
                   <div className="mt-5 grid justify-items-center rounded-xl bg-white p-3">

@@ -125,13 +125,35 @@ function ElectionCard({ election }: { election: Election }) {
     ? "Results published"
     : now < Date.parse(election.starts_at) ? "Upcoming"
       : now < Date.parse(election.ends_at) ? "Voting open" : "Voting closed";
+  const voterLink = typeof window !== "undefined" ? `${window.location.origin}/e/${election.id}` : "";
+
+  async function generateLink() {
+    if (!voterLink) return;
+    try {
+      await navigator.clipboard.writeText(voterLink);
+    } catch {
+      window.prompt("Copy this voter link:", voterLink);
+    }
+  }
+
   return (
-    <Link className="content-card block transition hover:border-blue-200" href={`/e/${election.id}`}>
+    <div className="content-card block transition hover:border-blue-200">
       <div className="flex items-start justify-between gap-4">
-        <div><p className="section-kicker">{state.toUpperCase()}</p><h3 className="mt-2 text-xl font-extrabold">{election.title}</h3></div>
-        <ArrowUpRight className="text-blue-600" size={18} />
+        <div><p className="section-kicker">{state.toUpperCase()}</p><Link href={`/e/${election.id}`}><h3 className="mt-2 text-xl font-extrabold">{election.title}</h3></Link></div>
+        <Link aria-label={`Open ${election.title}`} href={`/e/${election.id}`}><ArrowUpRight className="text-blue-600" size={18} /></Link>
       </div>
       <p className="mt-4 text-xs text-slate-500">Ends {new Date(election.ends_at).toLocaleString()}</p>
-    </Link>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button className="button button-outline button-small" onClick={() => void generateLink()} type="button">Generate link</button>
+        <a
+          className="button button-outline button-small"
+          href={`https://wa.me/?text=${encodeURIComponent(`Register and vote in ${election.title}: ${voterLink}`)}`}
+          rel="noreferrer"
+          target="_blank"
+        >
+          WhatsApp
+        </a>
+      </div>
+    </div>
   );
 }
