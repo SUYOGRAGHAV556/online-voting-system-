@@ -23,7 +23,13 @@ export default function NewElectionPage() {
 
   async function submit(values: Values) {
     setError(null);
-    const supabase = createClient();
+    let supabase;
+    try {
+      supabase = createClient();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Supabase is not configured.");
+      return;
+    }
     try {
       await ensureAnonymousSession();
     } catch (reason) {
@@ -31,12 +37,24 @@ export default function NewElectionPage() {
       return;
     }
 
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError) {
+      setError(userError.message);
+      return;
+    }
     if (!user) {
       setError("Could not create a temporary session.");
       return;
     }
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .single();
+    if (profileError) {
+      setError(profileError.message);
+      return;
+    }
     if (profile?.role !== "admin") {
       const adminId = `admin-${crypto.randomUUID().slice(0, 8)}`;
       const { error: claimError } = await supabase.rpc("claim_admin_id", { p_admin_id: adminId });
