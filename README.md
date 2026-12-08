@@ -1,4 +1,4 @@
-# Campus Ballot
+# Campus Ballot — online-voting-system-
 
 A mobile-first student-election app built with Next.js, strict TypeScript, Tailwind CSS, Supabase, Zod, React Hook Form, Framer Motion, Lucide, Vitest, and Playwright.
 
