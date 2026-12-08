@@ -11,6 +11,7 @@ import { candidateSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/client";
 import { useBrowserOrigin, useCurrentTime } from "@/lib/hooks";
 import { z } from "zod";
+import { ensureAnonymousSession } from "@/lib/supabase/anonymous";
 
 type Election = { id: string; owner_admin_id: string; title: string; starts_at: string; ends_at: string; published_at: string | null };
 type Candidate = {
@@ -18,7 +19,7 @@ type Candidate = {
   party: string | null; party_logo_path: string | null; is_nota: boolean; sort_order: number;
 };
 type Registration = {
-  user_id: string; full_name: string; roll_number: string; approval_status: "pending" | "approved" | "rejected";
+  user_id: string; full_name: string; roll_number: string; age: number | null; department: string | null; approval_status: "pending" | "approved" | "rejected";
 };
 type Totals = { registered_count: number; approved_count: number; voted_count: number };
 type CandidateValues = z.input<typeof candidateSchema>;
@@ -48,13 +49,17 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
   const load = useCallback(async (id: string) => {
     setError(null);
     const supabase = createClient();
+    await ensureAnonymousSession();
     const [{ data: { user }, error: authError }, { data: electionData, error: electionError }] = await Promise.all([
       supabase.auth.getUser(),
       supabase.from("elections").select("id,owner_admin_id,title,starts_at,ends_at,published_at").eq("id", id).maybeSingle(),
     ]);
     if (authError) throw authError;
-    if (!user || electionError || !electionData || (electionData as Election).owner_admin_id !== user.id) {
-      throw new Error("This election is unavailable or you do not have admin access.");
+    if (electionError) throw electionError;
+    if (!user) throw new Error("A temporary administrator session is unavailable.");
+    if (!electionData) throw new Error("This election was not found.");
+    if ((electionData as Election).owner_admin_id !== user.id) {
+      throw new Error("You do not have administrator access to this election.");
     }
 
     const [
@@ -64,7 +69,7 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
       { data: turnoutData, error: turnoutError },
     ] = await Promise.all([
       supabase.from("candidates").select("id,election_id,name,photo_path,party,party_logo_path,is_nota,sort_order").eq("election_id", id).order("sort_order", { ascending: true }),
-      supabase.from("voter_registrations").select("user_id,full_name,roll_number,approval_status").eq("election_id", id).order("full_name"),
+      supabase.from("voter_registrations").select("user_id,full_name,roll_number,age,department,approval_status").eq("election_id", id).order("full_name"),
       supabase.from("eligible_roll_numbers").select("roll_number").eq("election_id", id),
       supabase.rpc("admin_turnout", { p_election_id: id }),
     ]);
@@ -154,18 +159,14 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
 
   async function saveCandidate(values: CandidateValues) {
     if (!electionId) return;
-    if (!photo) {
-      setError("Choose a candidate photo.");
-      return;
-    }
-    const photoError = validateImage(photo);
+    const photoError = photo ? validateImage(photo) : null;
     const logoError = partyLogo ? validateImage(partyLogo) : null;
     if (photoError || logoError) {
       setError(photoError ?? logoError);
       return;
     }
     const [photoContentError, logoContentError] = await Promise.all([
-      validateImageContent(photo),
+      photo ? validateImageContent(photo) : Promise.resolve(null),
       partyLogo ? validateImageContent(partyLogo) : Promise.resolve(null),
     ]);
     if (photoContentError || logoContentError) {
@@ -177,7 +178,7 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
     setNotice(null);
     const supabase = createClient();
     try {
-      const photoPath = await uploadImage(supabase, electionId, photo);
+      const photoPath = photo ? await uploadImage(supabase, electionId, photo) : null;
       const logoPath = partyLogo ? await uploadImage(supabase, electionId, partyLogo) : null;
       const { error: saveError } = await supabase.rpc("admin_save_candidate", {
         p_election_id: electionId,
@@ -192,7 +193,12 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
       setNotice("Candidate added to the ballot.");
       await load(electionId);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not save this candidate.");
+      if (reason instanceof Error) setError(reason.message);
+      else if (typeof reason === "object" && reason !== null && "message" in reason) {
+        setError(String((reason as { message: unknown }).message));
+      } else {
+        setError("Could not save this candidate.");
+      }
     } finally {
       setBusy(false);
     }
@@ -297,7 +303,7 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
                       <div className="field"><label htmlFor="candidate-party">Party (optional)</label><input className="input" id="candidate-party" maxLength={80} {...candidateForm.register("party")} /></div>
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <ImageField id="candidate-photo" label="Candidate photo" file={photo} onChange={(file) => { setPhoto(file); candidateForm.setValue("photo", file, { shouldValidate: true }); }} required />
+                      <ImageField id="candidate-photo" label="Candidate photo (optional)" file={photo} onChange={(file) => { setPhoto(file); candidateForm.setValue("photo", file, { shouldValidate: true }); }} />
                       <ImageField id="party-logo" label="Party logo (optional)" file={partyLogo} onChange={(file) => { setPartyLogo(file); candidateForm.setValue("partyLogo", file, { shouldValidate: true }); }} />
                     </div>
                     <div><button className="button button-primary" disabled={busy || candidateForm.formState.isSubmitting} type="submit">{busy ? "Saving…" : "Add candidate"}</button></div>
@@ -360,11 +366,11 @@ export default function AdminElectionPage({ params }: { params: Promise<{ id: st
               {registrations.length === 0 ? <div className="empty-state mt-5"><div><strong>No registrations yet</strong><span>Share the voter link to invite students.</span></div></div> : (
                 <div className="table-wrap mt-5">
                   <table className="data-table">
-                    <thead><tr><th><span className="sr-only">Select</span></th><th>Name</th><th>Roll number</th><th>Eligibility</th><th>Status</th><th>Review</th></tr></thead>
+                    <thead><tr><th><span className="sr-only">Select</span></th><th>Name</th><th>Roll number</th><th>Age</th><th>Department</th><th>Eligibility</th><th>Status</th><th>Review</th></tr></thead>
                     <tbody>{registrations.map((row) => (
                       <tr key={row.user_id}>
                         <td>{row.approval_status === "pending" && <input aria-label={`Select ${row.full_name}`} checked={selected.has(row.user_id)} onChange={(event) => setSelected((current) => { const next = new Set(current); if (event.target.checked) next.add(row.user_id); else next.delete(row.user_id); return next; })} type="checkbox" />}</td>
-                        <td>{row.full_name}</td><td>{row.roll_number}</td>
+                        <td>{row.full_name}</td><td>{row.roll_number}</td><td>{row.age ?? "—"}</td><td>{row.department ?? "—"}</td>
                         <td>{eligibleRolls.has(row.roll_number) ? <span className="status-badge status-approved">On roll list</span> : <span className="text-xs text-slate-400">Not matched</span>}</td>
                         <td><span className={`status-badge ${row.approval_status === "approved" ? "status-approved" : row.approval_status === "rejected" ? "status-rejected" : "status-pending"}`}>{row.approval_status}</span></td>
                         <td>{row.approval_status === "pending" && <div className="flex gap-2">

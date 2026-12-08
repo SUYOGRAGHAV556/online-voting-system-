@@ -41,7 +41,7 @@ export default function Home() {
           <Link className="quiet-link hidden sm:inline-flex" href="#how-it-works">
             How it works
           </Link>
-          <Link className="button button-outline button-small" href="/auth/sign-in">Sign in</Link>
+          <Link className="button button-outline button-small" href="/admin/elections/new">Create election</Link>
         </nav>
       </header>
 
@@ -58,7 +58,6 @@ export default function Home() {
             </Link>
             <a className="quiet-link" href="#how-it-works">How voting works <span aria-hidden="true">↓</span></a>
           </div>
-          <p className="mt-3 text-xs text-slate-500" id="create-election-note">Sign in with an authorized admin account to create an election.</p>
           <div className="trust-note"><Check aria-hidden="true" size={16} /> Private ballots <span>·</span> No choice receipts</div>
         </Reveal>
 

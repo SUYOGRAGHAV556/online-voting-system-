@@ -9,6 +9,7 @@ import { electionFormSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/client";
 import { z } from "zod";
 import { useRouter } from "next/navigation";
+import { ensureAnonymousSession } from "@/lib/supabase/anonymous";
 
 type Values = z.input<typeof electionFormSchema>;
 
@@ -22,14 +23,36 @@ export default function NewElectionPage() {
 
   async function submit(values: Values) {
     setError(null);
-    const { data, error: createError } = await createClient().rpc("admin_create_election", {
+    const supabase = createClient();
+    try {
+      await ensureAnonymousSession();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Temporary sessions are unavailable.");
+      return;
+    }
+
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      setError("Could not create a temporary session.");
+      return;
+    }
+    const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+    if (profile?.role !== "admin") {
+      const adminId = `admin-${crypto.randomUUID().slice(0, 8)}`;
+      const { error: claimError } = await supabase.rpc("claim_admin_id", { p_admin_id: adminId });
+      if (claimError) {
+        setError(claimError.message);
+        return;
+      }
+    }
+    const { data, error: createError } = await supabase.rpc("admin_create_election", {
       p_title: values.title.trim(),
       p_starts_at: new Date(values.startsAt).toISOString(),
       p_ends_at: new Date(values.endsAt).toISOString(),
     });
     if (createError) {
       setError(createError.code === "42501" || createError.message.includes("permission denied for function admin_create_election")
-        ? "Sign in with an authorized administrator account to create an election."
+        ? "Temporary administrator access is required to create an election."
         : createError.message);
       return;
     }

@@ -1,9 +1,5 @@
 import { z } from "zod";
 
-export const emailSignInSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(254),
-});
-
 export const electionFormSchema = z.object({
   title: z.string().trim().min(3, "Use at least 3 characters.").max(120),
   startsAt: z.string().min(1, "Choose a start time."),
@@ -20,6 +16,8 @@ export const voterRegistrationSchema = z.object({
     .regex(/^[\p{L}][\p{L} .'-]{1,98}$/u, "Enter a valid name."),
   rollNumber: z.string().trim().toUpperCase()
     .regex(/^[A-Z0-9/-]{2,32}$/, "Use 2–32 letters, numbers, / or -."),
+  age: z.coerce.number().int().min(16, "Enter a valid age.").max(100, "Enter a valid age."),
+  department: z.string().trim().min(2, "Enter your department.").max(100),
 });
 
 export const candidateSchema = z.object({

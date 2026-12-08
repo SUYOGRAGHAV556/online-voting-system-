@@ -1,16 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailSignInSchema, isElectionClosed, isVotingOpen, voterRegistrationSchema } from "./schemas";
-
-describe("email sign-in validation", () => {
-  it("trims and normalizes valid email addresses", () => {
-    expect(emailSignInSchema.parse({ email: "  Student@College.edu " }))
-      .toEqual({ email: "student@college.edu" });
-  });
-
-  it("rejects malformed email addresses", () => {
-    expect(emailSignInSchema.safeParse({ email: "not-an-email" }).success).toBe(false);
-  });
-});
+import { isElectionClosed, isVotingOpen, voterRegistrationSchema } from "./schemas";
 
 describe("election time boundaries", () => {
   const startsAt = "2026-12-08T10:00:00.000Z";
@@ -30,9 +19,23 @@ describe("election time boundaries", () => {
 
 describe("voter registration validation", () => {
   it("normalizes roll numbers and rejects malformed values", () => {
-    expect(voterRegistrationSchema.parse({ fullName: "Riya Shah", rollNumber: "cs-21/004" }))
-      .toEqual({ fullName: "Riya Shah", rollNumber: "CS-21/004" });
-    expect(voterRegistrationSchema.safeParse({ fullName: "Riya", rollNumber: "?" }).success)
+    expect(voterRegistrationSchema.parse({
+      fullName: "Riya Shah",
+      rollNumber: "cs-21/004",
+      age: "21",
+      department: "Computer Science",
+    })).toEqual({
+      fullName: "Riya Shah",
+      rollNumber: "CS-21/004",
+      age: 21,
+      department: "Computer Science",
+    });
+    expect(voterRegistrationSchema.safeParse({
+      fullName: "Riya",
+      rollNumber: "?",
+      age: 21,
+      department: "Computer Science",
+    }).success)
       .toBe(false);
   });
 });

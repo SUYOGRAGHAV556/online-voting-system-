@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, CircleHelp, LogOut, Plus, Vote } from "lucide-react";
+import { ArrowUpRight, CircleHelp, Plus, Vote } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { useRouter } from "next/navigation";
 import { useCurrentTime } from "@/lib/hooks";
+import { ensureAnonymousSession } from "@/lib/supabase/anonymous";
 
 type Election = {
   id: string;
@@ -19,8 +19,7 @@ type Election = {
 type Profile = { display_name: string; role: "admin" | "voter"; admin_id: string | null };
 
 export function DashboardClient() {
-  const router = useRouter();
-  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [temporarySession, setTemporarySession] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [elections, setElections] = useState<Election[]>([]);
@@ -32,6 +31,7 @@ export function DashboardClient() {
     async function load() {
       try {
         const supabase = createClient();
+        await ensureAnonymousSession();
         const { data: { user }, error: authError } = await supabase.auth.getUser();
         if (authError) throw authError;
         if (!user) {
@@ -45,7 +45,7 @@ export function DashboardClient() {
         if (profileError) throw profileError;
         if (electionError) throw electionError;
         if (active) {
-          setUserEmail(user.email ?? null);
+          setTemporarySession(true);
           setUserId(user.id);
           setProfile(profileData as Profile);
           setElections((electionData ?? []) as Election[]);
@@ -60,12 +60,6 @@ export function DashboardClient() {
     return () => { active = false; };
   }, []);
 
-  async function signOut() {
-    const { error: signOutError } = await createClient().auth.signOut();
-    if (signOutError) setError(signOutError.message);
-    else router.push("/");
-  }
-
   const mine = profile?.role === "admin"
     ? elections.filter((election) => election.owner_admin_id === userId)
     : elections;
@@ -76,7 +70,6 @@ export function DashboardClient() {
         <Link className="brand" href="/"><span className="brand-mark"><Vote size={19} /></span><span>campus<span className="text-blue">ballot</span></span></Link>
         <div className="flex items-center gap-4">
           <Link className="quiet-link hidden sm:inline-flex" href="/privacy"><CircleHelp size={15} /> Security & privacy</Link>
-          {userEmail && <button className="button button-outline button-small" onClick={signOut} type="button"><LogOut size={14} /> Sign out</button>}
         </div>
       </header>
       <section className="page-wrap py-12">
@@ -84,16 +77,15 @@ export function DashboardClient() {
           <div>
             <p className="section-kicker">YOUR CAMPUS</p>
             <h1 className="mt-2 text-4xl font-extrabold tracking-tight">{profile?.role === "admin" ? "Election dashboard" : "Your elections"}</h1>
-            <p className="mt-2 text-sm text-slate-500">{userEmail ? `Signed in as ${userEmail}` : "Sign in to see the elections and tools available to you."}</p>
+            <p className="mt-2 text-sm text-slate-500">{temporarySession ? "Using a temporary demo session" : "Preparing your temporary session."}</p>
           </div>
-          {!userEmail && <Link className="button button-primary" href="/auth/sign-in"><Plus size={16} /> Sign in</Link>}
-          {profile?.role === "admin" && <Link className="button button-primary" href="/admin/elections/new"><Plus size={16} /> Create election</Link>}
+          {temporarySession && <Link className="button button-primary" href="/admin/elections/new"><Plus size={16} /> Create election</Link>}
         </div>
         {error && <div className="alert mt-7" role="alert">{error}</div>}
         {loading ? (
           <div aria-live="polite" className="empty-state mt-9"><span>Loading your elections…</span></div>
-        ) : !userEmail ? (
-          <div className="empty-state mt-9"><div><strong>Sign in to get started</strong><span>Your voter status and admin elections will appear here.</span><Link className="button button-outline button-small mt-5" href="/auth/sign-in">Go to sign in</Link></div></div>
+        ) : !temporarySession ? (
+          <div className="empty-state mt-9"><div><strong>Temporary session unavailable</strong><span>Anonymous sign-ins must be enabled in Supabase Authentication.</span></div></div>
         ) : !profile ? (
           <div className="empty-state mt-9"><div><strong>Profile unavailable</strong><span>Please refresh or contact the election administrator.</span></div></div>
         ) : profile.role === "voter" ? (

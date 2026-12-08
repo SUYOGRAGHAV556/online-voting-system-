@@ -10,14 +10,16 @@ import { voterRegistrationSchema, formatRemainingTime, isVotingOpen } from "@/li
 import { createClient } from "@/lib/supabase/client";
 import { useCurrentTime } from "@/lib/hooks";
 import { z } from "zod";
+import { ensureAnonymousSession } from "@/lib/supabase/anonymous";
 
 type Election = { id: string; title: string; starts_at: string; ends_at: string; published_at: string | null };
-type VoterState = { full_name: string; roll_number: string; approval_status: "pending" | "approved" | "rejected"; has_voted: boolean };
+type VoterState = { full_name: string; roll_number: string; age: number; department: string; approval_status: "pending" | "approved" | "rejected"; has_voted: boolean };
 type Candidate = {
   id: string; name: string; photo_path: string | null; party: string | null;
   party_logo_path: string | null; is_nota: boolean;
 };
-type RegistrationValues = z.infer<typeof voterRegistrationSchema>;
+type RegistrationInput = z.input<typeof voterRegistrationSchema>;
+type RegistrationValues = z.output<typeof voterRegistrationSchema>;
 
 export default function ElectionVoterPage({ params }: { params: Promise<{ id: string }> }) {
   const [electionId, setElectionId] = useState<string | null>(null);
@@ -37,14 +39,15 @@ export default function ElectionVoterPage({ params }: { params: Promise<{ id: st
   const [notice, setNotice] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const ballotLoadingRef = useRef(false);
-  const { register, handleSubmit, formState: { errors } } = useForm<RegistrationValues>({
+  const { register, handleSubmit, formState: { errors } } = useForm<RegistrationInput, unknown, RegistrationValues>({
     resolver: zodResolver(voterRegistrationSchema),
-    defaultValues: { fullName: "", rollNumber: "" },
+    defaultValues: { fullName: "", rollNumber: "", age: undefined, department: "" },
   });
 
   const load = useCallback(async (id: string) => {
     setError(null);
     const supabase = createClient();
+    await ensureAnonymousSession();
     const [{ data: { user }, error: authError }, { data: electionData, error: electionError }] = await Promise.all([
       supabase.auth.getUser(),
       supabase.from("elections").select("id,title,starts_at,ends_at,published_at").eq("id", id).maybeSingle(),
@@ -155,6 +158,8 @@ export default function ElectionVoterPage({ params }: { params: Promise<{ id: st
       p_election_id: electionId,
       p_full_name: values.fullName,
       p_roll_number: values.rollNumber,
+      p_age: values.age,
+      p_department: values.department,
     });
     if (registrationError) {
       setError(registrationError.message);
@@ -210,9 +215,9 @@ export default function ElectionVoterPage({ params }: { params: Promise<{ id: st
               {!userId ? (
                 <div className="mt-8 rounded-2xl bg-[var(--soft)] p-6 text-center">
                   <LockKeyhole className="mx-auto text-blue-600" size={23} />
-                  <h2 className="mt-3 text-lg font-extrabold">Sign in to take part</h2>
-                  <p className="mt-1 text-sm text-slate-500">Use your email to register and check your voter status.</p>
-                  <Link className="button button-primary mt-5" href={`/auth/sign-in?next=${encodeURIComponent(`/e/${election.id}`)}`}>Continue with email</Link>
+                  <h2 className="mt-3 text-lg font-extrabold">Preparing voter access</h2>
+                  <p className="mt-1 text-sm text-slate-500">Creating a temporary session for this election.</p>
+                  <button className="button button-primary mt-5" onClick={() => void load(election.id)} type="button">Continue</button>
                 </div>
               ) : !voter ? (
                 <form className="mt-8 grid gap-5 border-t border-slate-100 pt-7" onSubmit={handleSubmit(registerVoter)}>
@@ -220,6 +225,8 @@ export default function ElectionVoterPage({ params }: { params: Promise<{ id: st
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="field"><label htmlFor="full-name">Full name</label><input autoComplete="name" className="input" id="full-name" maxLength={100} {...register("fullName")} />{errors.fullName && <span className="error-text">{errors.fullName.message}</span>}</div>
                     <div className="field"><label htmlFor="roll-number">College roll number</label><input autoComplete="off" className="input" id="roll-number" maxLength={32} {...register("rollNumber")} />{errors.rollNumber && <span className="error-text">{errors.rollNumber.message}</span>}</div>
+                    <div className="field"><label htmlFor="age">Age</label><input className="input" id="age" min={16} max={100} type="number" {...register("age")} />{errors.age && <span className="error-text">{errors.age.message}</span>}</div>
+                    <div className="field"><label htmlFor="department">Department</label><input className="input" id="department" maxLength={100} placeholder="Computer Science" {...register("department")} />{errors.department && <span className="error-text">{errors.department.message}</span>}</div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <span className="text-xs text-slate-500">Your choice is never linked to this registration.</span>
@@ -232,7 +239,7 @@ export default function ElectionVoterPage({ params }: { params: Promise<{ id: st
                     <div>
                       <p className="section-kicker">VOTER STATUS</p>
                       <h2 className="mt-1 text-2xl font-extrabold">{voter.full_name}</h2>
-                      <p className="mt-1 text-xs text-slate-500">Roll number {voter.roll_number}</p>
+                      <p className="mt-1 text-xs text-slate-500">Roll number {voter.roll_number} · Age {voter.age} · {voter.department}</p>
                     </div>
                     <span className={`status-badge status-${voter.approval_status}`}>{voter.approval_status}</span>
                   </div>
